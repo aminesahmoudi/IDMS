@@ -17,13 +17,8 @@ export const employeAPI = {
   deleteFichier: (id) => api.delete(`/fichiers/${id}/`),
 
   getSoumissions: () => api.get('/soumissions/'),
-  createSoumission: (dossierId, commentaire, file) => {
-    const fd = new FormData()
-    fd.append('dossier_id', dossierId)
-    fd.append('commentaire', commentaire)
-    if (file) fd.append('fichier', file)
-    return api.post('/soumissions/', fd, { headers: { 'Content-Type': 'multipart/form-data' } })
-  },
+  createSoumission: (dossierId, commentaire) =>
+    api.post('/soumissions/', { dossier_id: dossierId, commentaire }),
 
   getNotifications: () => api.get('/notifications/'),
   getUnreadCount:   () => api.get('/notifications/non-lues-count/'),
@@ -32,7 +27,9 @@ export const employeAPI = {
 }
 
 export const adminAPI = {
-  getSoumissions: () => api.get('/soumissions/'),
-  approuver:      (id) => api.post(`/soumissions/${id}/approuver/`),
-  rejeter:        (id, raison) => api.post(`/soumissions/${id}/rejeter/`, { raison }),
+  getSoumissions:      () => api.get('/soumissions/'),
+  approuver:           (id) => api.post(`/soumissions/${id}/approuver/`),
+  rejeter:             (id, raison) => api.post(`/soumissions/${id}/rejeter/`, { raison }),
+  getDossierDetail:    (id) => api.get(`/dossiers/${id}/`),
+  getSoumissionFichiers: (id) => api.get(`/soumissions/${id}/fichiers/`),
 }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import Sidebar from '../../components/Sidebar'
 import Navbar from '../../components/Navbar'
@@ -39,19 +39,21 @@ function Toast({ message, type, onDismiss }) {
 
 function SoumissionModal({ dossier, onClose, onSuccess }) {
   const [commentaire, setCommentaire] = useState('')
-  const [file, setFile]   = useState(null)
   const [busy, setBusy]   = useState(false)
   const [err, setErr]     = useState(null)
 
   const submit = async (e) => {
     e.preventDefault()
-    if (!commentaire.trim()) { setErr('Le commentaire est requis.'); return }
     setBusy(true); setErr(null)
     try {
-      await employeAPI.createSoumission(dossier.id, commentaire, file)
+      await employeAPI.createSoumission(dossier.id, commentaire)
       onSuccess()
     } catch (e) {
-      setErr(e.response?.data?.detail || 'Erreur lors de l\'envoi.')
+      const data = e.response?.data
+      const msg = data?.detail
+        || (data && typeof data === 'object' ? Object.values(data).flat().join(' ') : null)
+        || 'Erreur lors de l\'envoi.'
+      setErr(msg)
     } finally { setBusy(false) }
   }
 
@@ -76,23 +78,13 @@ function SoumissionModal({ dossier, onClose, onSuccess }) {
             <input className="input" value={dossier.titre} readOnly style={{ fontSize: 13, background: 'var(--bg-sunken)', color: 'var(--text-tertiary)', cursor: 'not-allowed' }} />
           </div>
           <div>
-            <label style={{ display: 'block', fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)', marginBottom: 5 }}>Fichier (optionnel)</label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '9px 13px', background: 'var(--bg)', border: '1.5px dashed var(--border-mid)', borderRadius: 9, cursor: 'pointer', color: file ? 'var(--text-primary)' : 'var(--text-tertiary)', fontSize: 13, transition: 'all 0.15s' }}
-              onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--accent)'; e.currentTarget.style.background = 'var(--accent-soft)' }}
-              onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border-mid)'; e.currentTarget.style.background = 'var(--bg)' }}>
-              <span>📎</span>
-              {file ? file.name : 'Choisir un fichier…'}
-              <input type="file" style={{ display: 'none' }} onChange={e => setFile(e.target.files[0])} />
-            </label>
-          </div>
-          <div>
-            <label style={{ display: 'block', fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)', marginBottom: 5 }}>Commentaire / Message *</label>
-            <textarea className="input" value={commentaire} onChange={e => setCommentaire(e.target.value)} rows={4} placeholder="Décrivez votre soumission…" style={{ resize: 'vertical', lineHeight: 1.55, fontSize: 13 }} required />
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)', marginBottom: 5 }}>Commentaire / Message</label>
+            <textarea className="input" value={commentaire} onChange={e => setCommentaire(e.target.value)} rows={4} placeholder="Décrivez votre soumission… (optionnel)" style={{ resize: 'vertical', lineHeight: 1.55, fontSize: 13 }} />
           </div>
           {err && <p style={{ margin: 0, fontSize: 12, color: '#dc2626', padding: '8px 12px', background: 'rgba(220,38,38,0.07)', borderRadius: 8 }}>{err}</p>}
           <div style={{ display: 'flex', gap: 10 }}>
             <button type="button" onClick={onClose} className="btn-secondary" style={{ flex: 1, fontSize: 13 }}>Annuler</button>
-            <button type="submit" disabled={busy || !commentaire.trim()} style={{ flex: 2, padding: '9px 0', borderRadius: 9, border: 'none', cursor: busy || !commentaire.trim() ? 'not-allowed' : 'pointer', background: '#1d4ed8', color: '#fff', fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: busy || !commentaire.trim() ? 0.65 : 1 }}>
+            <button type="submit" disabled={busy} style={{ flex: 2, padding: '9px 0', borderRadius: 9, border: 'none', cursor: busy ? 'not-allowed' : 'pointer', background: '#1d4ed8', color: '#fff', fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: busy ? 0.65 : 1 }}>
               <span>📤</span>{busy ? 'Envoi…' : 'Envoyer au Admin'}
             </button>
           </div>
@@ -109,6 +101,7 @@ export default function EmployeeDossiers() {
   const [permsMap, setPermsMap]                 = useState({})  // dossierId → { ajouter, supprimer }
   const [expanded, setExpanded]                 = useState(null)
   const [filesMap, setFilesMap]                 = useState({})  // dossierId → files[]
+  const filesMapRef                             = useRef({})    // always-current ref for loadFiles closure
   const [loadingFiles, setLoadingFiles]         = useState({})
   const [soumModal, setSoumModal]               = useState(null)
   const [toast, setToast]                       = useState(null)
@@ -127,18 +120,27 @@ export default function EmployeeDossiers() {
     }).catch(() => {})
   }, [])
 
-  const loadFiles = useCallback(async (dossierId) => {
-    if (filesMap[dossierId]) return
+  // fetchFiles always hits the API (no cache guard) and updates both state and ref
+  const fetchFiles = useCallback(async (dossierId) => {
     setLoadingFiles(p => ({ ...p, [dossierId]: true }))
     try {
       const { data } = await employeAPI.getDossierDetail(dossierId)
-      setFilesMap(p => ({ ...p, [dossierId]: data.fichiers || [] }))
+      const files = data.fichiers || []
+      filesMapRef.current = { ...filesMapRef.current, [dossierId]: files }
+      setFilesMap(p => ({ ...p, [dossierId]: files }))
     } catch {
+      filesMapRef.current = { ...filesMapRef.current, [dossierId]: [] }
       setFilesMap(p => ({ ...p, [dossierId]: [] }))
     } finally {
       setLoadingFiles(p => ({ ...p, [dossierId]: false }))
     }
-  }, [filesMap])
+  }, [])
+
+  // loadFiles checks the ref (always current) so there are no stale closure issues
+  const loadFiles = useCallback(async (dossierId) => {
+    if (filesMapRef.current[dossierId]) return
+    await fetchFiles(dossierId)
+  }, [fetchFiles])
 
   const toggleExpand = (id) => {
     if (expanded === id) { setExpanded(null) } else { setExpanded(id); loadFiles(id) }
@@ -147,10 +149,9 @@ export default function EmployeeDossiers() {
   const handleUpload = async (dossierId, file) => {
     try {
       await employeAPI.uploadFichier(dossierId, file)
-      // Force reload of files for this dossier
-      setFilesMap(p => { const n = { ...p }; delete n[dossierId]; return n })
-      await loadFiles(dossierId)
-      setToast({ message: 'Fichier ajouté avec succès ✓', type: 'success' })
+      // Force-refresh so the employee sees their new en_attente file with the badge
+      await fetchFiles(dossierId)
+      setToast({ message: 'Fichier ajouté — en attente d\'approbation ⏳', type: 'success' })
     } catch {
       setToast({ message: 'Erreur lors de l\'ajout du fichier', type: 'error' })
     }
@@ -273,6 +274,11 @@ export default function EmployeeDossiers() {
                                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                                     <span style={{ fontSize: 16, flexShrink: 0 }}>{FILE_ICON[f.type_fichier] || '📁'}</span>
                                     <span style={{ fontSize: 13, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.nom}</span>
+                                    {f.status === 'en_attente' && (
+                                      <span style={{ flexShrink: 0, fontSize: 10, fontWeight: 600, padding: '2px 7px', borderRadius: 99, background: 'rgba(217,119,6,0.12)', color: '#b45309', border: '1px solid rgba(217,119,6,0.25)' }}>
+                                        En attente
+                                      </span>
+                                    )}
                                   </div>
                                   <span style={{ fontSize: 12, color: 'var(--text-tertiary)', textTransform: 'uppercase' }}>{f.type_fichier || '—'}</span>
                                   <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>{new Date(f.created_at).toLocaleDateString('fr-FR')}</span>

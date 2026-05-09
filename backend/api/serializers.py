@@ -1,4 +1,5 @@
 from django.contrib.auth.models import User
+from django.db.models import Q
 from rest_framework import serializers
 from core.models import (
     Administrateur, TypeEmploye, Employe, Dossier, Fichier,
@@ -51,9 +52,9 @@ class FichierSerializer(serializers.ModelSerializer):
         fields = (
             'id', 'dossier', 'nom', 'fichier', 'type_fichier',
             'taille', 'taille_mb', 'uploaded_by',
-            'ai_titre', 'ai_resume', 'created_at'
+            'ai_titre', 'ai_resume', 'status', 'created_at'
         )
-        read_only_fields = ('taille', 'type_fichier', 'ai_titre', 'ai_resume')
+        read_only_fields = ('taille', 'type_fichier', 'ai_titre', 'ai_resume', 'status')
 
     def create(self, validated_data):
         fichier_file = validated_data.get('fichier')
@@ -109,7 +110,7 @@ class EmployeAvatarSerializer(serializers.ModelSerializer):
 
 class DossierSerializer(serializers.ModelSerializer):
     createur = AdministrateurSerializer(read_only=True)
-    fichiers = FichierSerializer(many=True, read_only=True)
+    fichiers = serializers.SerializerMethodField()
     carte_ia = CarteIA_DossierSerializer(read_only=True)
     fichiers_count = serializers.SerializerMethodField()
     employes_autorises = serializers.SerializerMethodField()
@@ -123,8 +124,23 @@ class DossierSerializer(serializers.ModelSerializer):
             'employes_autorises', 'created_at', 'updated_at'
         )
 
+    def get_fichiers(self, obj):
+        request = self.context.get('request')
+        if request and hasattr(request.user, 'administrateur'):
+            # Admins only see confirmed files
+            qs = obj.fichiers.filter(status='confirme')
+        elif request:
+            # Employees see confirmed files + their own pending files (so they know what's awaiting approval)
+            qs = obj.fichiers.filter(
+                Q(status='confirme') |
+                Q(status='en_attente', uploaded_by=request.user)
+            )
+        else:
+            qs = obj.fichiers.filter(status='confirme')
+        return FichierSerializer(qs, many=True, context=self.context).data
+
     def get_fichiers_count(self, obj):
-        return obj.fichiers.count()
+        return obj.fichiers.filter(status='confirme').count()
 
     def get_employes_autorises(self, obj):
         perms = obj.permissions.select_related('employe__user').all()[:8]
@@ -149,7 +165,7 @@ class DossierListSerializer(serializers.ModelSerializer):
         )
 
     def get_fichiers_count(self, obj):
-        return obj.fichiers.count()
+        return obj.fichiers.filter(status='confirme').count()
 
     def get_ai_resume_preview(self, obj):
         try:
@@ -190,7 +206,7 @@ class SoumissionFichierSerializer(serializers.ModelSerializer):
             'nom_fichier', 'commentaire', 'status',
             'reviewed_by', 'reviewed_at', 'rejection_reason', 'created_at'
         )
-        read_only_fields = ('employe', 'status', 'reviewed_by', 'reviewed_at')
+        read_only_fields = ('employe', 'status', 'reviewed_by', 'reviewed_at', 'nom_fichier')
 
 
 class NotificationSerializer(serializers.ModelSerializer):

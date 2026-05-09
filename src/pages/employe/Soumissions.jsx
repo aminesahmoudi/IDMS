@@ -76,13 +76,13 @@ export default function EmployeeSoumissions() {
             <div className="surface" style={{ padding: 40, textAlign: 'center', color: 'var(--text-tertiary)', fontSize: 14 }}>Chargement…</div>
           ) : filtered.length === 0 ? (
             <div className="surface">
-              <EmptyState icon="📤" title="Aucune soumission" description={filter === 'all' ? 'Vous n\'avez pas encore soumis de fichiers. Ouvrez un dossier pour soumettre.' : 'Aucune soumission dans cette catégorie.'} />
+              <EmptyState icon="📤" title="Aucune soumission" description={filter === 'all' ? 'Vous n\'avez pas encore soumis de dossiers. Ouvrez un dossier pour soumettre.' : 'Aucune soumission dans cette catégorie.'} />
             </div>
           ) : (
             <div className="surface" style={{ overflow: 'hidden' }}>
               {/* Table header */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr 1.6fr 100px 130px 1.8fr', gap: 12, padding: '10px 18px', borderBottom: '1px solid var(--border)', background: 'var(--bg)' }}>
-                {['Fichier', 'Dossier', 'Message', 'Date', 'Statut', 'Réponse Admin'].map(h => (
+              <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 2fr 100px 130px 1.8fr', gap: 12, padding: '10px 18px', borderBottom: '1px solid var(--border)', background: 'var(--bg)' }}>
+                {['Dossier', 'Message', 'Date', 'Statut', 'Réponse Admin'].map(h => (
                   <span key={h} className="label">{h}</span>
                 ))}
               </div>
@@ -91,7 +91,7 @@ export default function EmployeeSoumissions() {
                 <motion.div key={s.id}
                   initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }}
                   style={{
-                    display: 'grid', gridTemplateColumns: '1.4fr 1fr 1.6fr 100px 130px 1.8fr', gap: 12,
+                    display: 'grid', gridTemplateColumns: '1.6fr 2fr 100px 130px 1.8fr', gap: 12,
                     alignItems: 'center', padding: '13px 18px',
                     borderBottom: i < filtered.length - 1 ? '1px solid var(--border)' : 'none',
                     transition: 'background 0.12s',
@@ -99,11 +99,11 @@ export default function EmployeeSoumissions() {
                   onMouseEnter={e => e.currentTarget.style.background = 'var(--bg)'}
                   onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
                 >
-                  <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {s.nom_fichier || 'Soumission'}
-                  </div>
-                  <div style={{ fontSize: 13, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {typeof s.dossier === 'object' ? (s.dossier?.titre ?? '—') : (s.dossier_titre ?? '—')}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                    <span style={{ fontSize: 16, flexShrink: 0 }}>📁</span>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {typeof s.dossier === 'object' ? (s.dossier?.titre ?? '—') : (s.dossier_titre ?? '—')}
+                    </div>
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {s.commentaire || <span style={{ color: 'var(--text-tertiary)', fontStyle: 'italic' }}>—</span>}

@@ -1,4 +1,5 @@
 from django.contrib.auth.models import User
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import viewsets, status
 from rest_framework.decorators import action, api_view, permission_classes
@@ -338,7 +339,7 @@ class DossierViewSet(viewsets.ModelViewSet):
             fichier = Fichier.objects.create(
                 dossier=dossier, nom=f.name, fichier=f,
                 type_fichier=type_fichier, taille=f.size,
-                uploaded_by=request.user,
+                uploaded_by=request.user, status='confirme',
             )
             new_fichiers.append(fichier)
             created.append(FichierSerializer(fichier).data)
@@ -407,7 +408,10 @@ class FichierViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def perform_create(self, serializer):
-        serializer.save(uploaded_by=self.request.user)
+        user = self.request.user
+        # Files uploaded by employees are staged as pending until admin accepts the submission
+        file_status = 'confirme' if is_admin(user) else 'en_attente'
+        serializer.save(uploaded_by=user, status=file_status)
 
     def get_queryset(self):
         user = self.request.user
@@ -415,13 +419,15 @@ class FichierViewSet(viewsets.ModelViewSet):
         dossier_id = self.request.query_params.get('dossier')
         if dossier_id:
             qs = qs.filter(dossier_id=dossier_id)
-        if not is_admin(user):
-            if is_employe(user):
-                allowed = Permission.objects.filter(employe=user.employe).values_list('dossier_id', flat=True)
-                qs = qs.filter(dossier_id__in=allowed)
-            else:
-                return qs.none()
-        return qs
+        if is_admin(user):
+            # Admins only see confirmed files via this endpoint
+            return qs.filter(status='confirme')
+        if is_employe(user):
+            allowed = Permission.objects.filter(employe=user.employe).values_list('dossier_id', flat=True)
+            qs = qs.filter(dossier_id__in=allowed)
+            # Employees see confirmed files + their own pending files
+            return qs.filter(Q(status='confirme') | Q(status='en_attente', uploaded_by=user))
+        return qs.none()
 
 
 class PermissionViewSet(viewsets.ModelViewSet):
@@ -462,14 +468,28 @@ class SoumissionFichierViewSet(viewsets.ModelViewSet):
             return SoumissionFichier.objects.filter(employe=user.employe)
         return SoumissionFichier.objects.none()
 
-    # FIX: guard against non-employe submitting
     def perform_create(self, serializer):
         if not is_employe(self.request.user):
             from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied("Seuls les employés peuvent soumettre des fichiers.")
         employe = self.request.user.employe
         fichier = self.request.FILES.get('fichier')
-        serializer.save(employe=employe, nom_fichier=fichier.name if fichier else 'fichier')
+        dossier = serializer.validated_data.get('dossier')
+        nom = fichier.name if fichier else (dossier.titre if dossier else 'Soumission')
+        soumission = serializer.save(employe=employe, nom_fichier=nom)
+        # Link any unbound pending files the employee uploaded to this submission
+        Fichier.objects.filter(
+            dossier=dossier, uploaded_by=employe.user,
+            status='en_attente', soumission__isnull=True
+        ).update(soumission=soumission)
+        # Notify every admin user about the new submission
+        for admin in Administrateur.objects.select_related('user').all():
+            Notification.objects.create(
+                destinataire=admin.user,
+                titre='Nouvelle soumission 📋',
+                message=f'Nouvelle soumission de {employe.prenom} {employe.nom} — Dossier : {dossier.titre if dossier else nom}',
+                type_notif='info',
+            )
 
     @action(detail=True, methods=['post'])
     def approuver(self, request, pk=None):
@@ -480,10 +500,16 @@ class SoumissionFichierViewSet(viewsets.ModelViewSet):
         soumission.reviewed_by = request.user.administrateur
         soumission.reviewed_at = timezone.now()
         soumission.save()
+        # Confirm all pending files linked to this submission
+        soumission.fichiers_soumis.update(status='confirme', soumission=None)
+        # Mark the dossier as terminé so it reflects the accepted state in Gestion des Dossiers
+        dossier = soumission.dossier
+        dossier.status = 'termine'
+        dossier.save(update_fields=['status', 'updated_at'])
         Notification.objects.create(
             destinataire=soumission.employe.user,
             titre='Soumission approuvée ✅',
-            message=f'Votre soumission "{soumission.nom_fichier}" a été approuvée.',
+            message=f'Votre soumission du dossier "{dossier.titre}" a été approuvée.',
             type_notif='success',
         )
         return Response(SoumissionFichierSerializer(soumission).data)
@@ -494,6 +520,11 @@ class SoumissionFichierViewSet(viewsets.ModelViewSet):
         if not is_admin(request.user):
             return Response({'error': 'Non autorisé'}, status=status.HTTP_403_FORBIDDEN)
         reason = request.data.get('raison', '')
+        # Delete pending files that were staged for this submission
+        for f in soumission.fichiers_soumis.all():
+            if f.fichier:
+                f.fichier.delete(save=False)
+            f.delete()
         soumission.status = 'rejete'
         soumission.reviewed_by = request.user.administrateur
         soumission.reviewed_at = timezone.now()
@@ -502,10 +533,18 @@ class SoumissionFichierViewSet(viewsets.ModelViewSet):
         Notification.objects.create(
             destinataire=soumission.employe.user,
             titre='Soumission rejetée ❌',
-            message=f'Votre soumission "{soumission.nom_fichier}" a été rejetée. Raison: {reason}',
+            message=f'Votre soumission du dossier "{soumission.dossier.titre}" a été rejetée. Raison: {reason}',
             type_notif='error',
         )
         return Response(SoumissionFichierSerializer(soumission).data)
+
+    @action(detail=True, methods=['get'], url_path='fichiers')
+    def fichiers(self, request, pk=None):
+        if not is_admin(request.user):
+            return Response({'error': 'Non autorisé'}, status=status.HTTP_403_FORBIDDEN)
+        soumission = self.get_object()
+        files = Fichier.objects.filter(soumission=soumission).select_related('uploaded_by')
+        return Response(FichierSerializer(files, many=True, context={'request': request}).data)
 
 
 class DossierTypeCustomViewSet(viewsets.ModelViewSet):

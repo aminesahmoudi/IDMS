@@ -113,8 +113,19 @@ class Fichier(models.Model):
     uploaded_by = models.ForeignKey(
         User, on_delete=models.SET_NULL, null=True, related_name='fichiers_uploades'
     )
+    STATUS_FICHIER_CHOICES = [
+        ('confirme', 'Confirmé'),
+        ('en_attente', 'En attente'),
+    ]
     ai_titre = models.CharField(max_length=300, blank=True)
     ai_resume = models.TextField(blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_FICHIER_CHOICES, default='confirme')
+    soumission = models.ForeignKey(
+        'SoumissionFichier',
+        on_delete=models.SET_NULL,
+        null=True, blank=True,
+        related_name='fichiers_soumis'
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -184,7 +195,7 @@ class SoumissionFichier(models.Model):
     ]
     employe = models.ForeignKey(Employe, on_delete=models.CASCADE, related_name='soumissions')
     dossier = models.ForeignKey(Dossier, on_delete=models.CASCADE, related_name='soumissions')
-    fichier = models.FileField(upload_to='soumissions/%Y/%m/')
+    fichier = models.FileField(upload_to='soumissions/%Y/%m/', blank=True, null=True)
     nom_fichier = models.CharField(max_length=255)
     commentaire = models.TextField(blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='en_attente')
