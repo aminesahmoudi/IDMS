@@ -138,7 +138,7 @@ export default function EmployeeDossiers() {
 
   // loadFiles checks the ref (always current) so there are no stale closure issues
   const loadFiles = useCallback(async (dossierId) => {
-    if (filesMapRef.current[dossierId]) return
+    if (filesMapRef.current[dossierId] !== undefined) return
     await fetchFiles(dossierId)
   }, [fetchFiles])
 

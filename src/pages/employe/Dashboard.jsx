@@ -152,7 +152,8 @@ export default function EmployeeDashboard() {
                 ) : subs.length === 0 ? (
                   <div style={{ padding: '28px 20px', textAlign: 'center', color: 'var(--text-tertiary)', fontSize: 13 }}>Aucune soumission</div>
                 ) : subs.slice(0, 4).map((s, i) => (
-                  <div key={s.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '11px 16px', borderBottom: i < Math.min(subs.length, 4) - 1 ? '1px solid var(--border)' : 'none', transition: 'background 0.12s' }}
+                  <div key={s.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '11px 16px', borderBottom: i < Math.min(subs.length, 4) - 1 ? '1px solid var(--border)' : 'none', transition: 'background 0.12s', cursor: 'pointer' }}
+                    onClick={() => navigate('/employe/soumissions')}
                     onMouseEnter={e => e.currentTarget.style.background = 'var(--bg)'}
                     onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
                   >
@@ -160,7 +161,7 @@ export default function EmployeeDashboard() {
                       <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.nom_fichier || 'Soumission'}</div>
                       <div style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>{timeAgo(s.created_at)}</div>
                     </div>
-                    <StatusBadge status={s.status} />
+                    <StatusBadge status={s.status} pulse={s.status === 'en_attente'} />
                   </div>
                 ))}
               </div>
